@@ -2,39 +2,92 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Feliz Natal 🎄</title>
     <style>
-        body {
+        * { -webkit-tap-highlight-color: transparent; }
+        html, body {
             margin: 0;
+            padding: 0;
             overflow: hidden;
             background-color: #000;
             font-family: sans-serif;
+            height: 100%;
+            width: 100%;
+            touch-action: none;
         }
-        canvas { display: block; }
-        #hint {
+        canvas {
+            display: block;
+            touch-action: none;
+        }
+
+        /* Botão de som — visível até o usuário tocar */
+        #soundBtn {
             position: fixed;
-            bottom: 24px;
+            bottom: 28px;
             left: 50%;
             transform: translateX(-50%);
-            color: rgba(255, 255, 255, 0.55);
-            font-size: 13px;
+            padding: 14px 28px;
+            border: 2px solid rgba(255, 60, 60, 0.85);
+            border-radius: 40px;
+            background: rgba(20, 0, 0, 0.75);
+            color: #ff5a5a;
+            font-size: 14px;
             letter-spacing: 3px;
-            pointer-events: none;
-            transition: opacity 1s ease;
             text-transform: uppercase;
-            text-shadow: 0 0 12px rgba(255, 200, 100, 0.5);
-            z-index: 10;
+            font-weight: 600;
+            font-family: inherit;
+            cursor: pointer;
+            z-index: 20;
+            transition: opacity 0.8s ease, transform 0.2s ease;
+            box-shadow: 0 0 24px rgba(255, 60, 60, 0.45),
+                        0 0 48px rgba(255, 60, 60, 0.25);
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-appearance: none;
+            appearance: none;
         }
+        #soundBtn:active {
+            transform: translateX(-50%) scale(0.95);
+        }
+        #soundBtn.hidden {
+            opacity: 0;
+            pointer-events: none;
+            transform: translateX(-50%) translateY(20px);
+        }
+
+        /* Mensagem de erro (só aparece se falhar) */
+        #errMsg {
+            position: fixed;
+            bottom: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #ff8888;
+            font-size: 12px;
+            letter-spacing: 2px;
+            text-align: center;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+            pointer-events: none;
+            z-index: 20;
+            max-width: 80%;
+        }
+        #errMsg.show { opacity: 1; }
     </style>
 </head>
 <body>
-    <div id="hint">🎵 clique para ativar o som</div>
+    <button id="soundBtn" type="button">🎵 Toque para ativar o som</button>
+    <div id="errMsg"></div>
 
-    <!-- Música de Natal: o navegador escolhe o primeiro formato que existir -->
-    <audio id="natalMusic" loop preload="auto">
-        <source src="natal.mpeg"  type="audio/mpeg">
+    <!--
+      Música de Natal
+      - MP3 primeiro (formato mais universal em mobile)
+      - Fallbacks para mpeg / m4a / ogg / wav
+      - Basta ter UM destes arquivos na pasta do projeto
+    -->
+    <audio id="natalMusic" loop preload="auto" playsinline webkit-playsinline>
         <source src="natal.mp3"   type="audio/mpeg">
+        <source src="natal.mpeg"  type="audio/mpeg">
         <source src="natal.m4a"   type="audio/mp4">
         <source src="natal.ogg"   type="audio/ogg">
         <source src="natal.wav"   type="audio/wav">
@@ -50,6 +103,64 @@
 
     <script>
         // ============================================================
+        //  ÁUDIO — ativação síncrona no evento de toque (mobile-safe)
+        // ============================================================
+        const natalMusic = document.getElementById('natalMusic');
+        const soundBtn   = document.getElementById('soundBtn');
+        const errMsg     = document.getElementById('errMsg');
+        let soundOn      = false;
+
+        // IMPORTANTE: play() é chamado DIRETO dentro do handler do
+        // clique/toque, sem setTimeout, sem await, sem promessa antes.
+        // É isso que faz o iOS Safari e o Chrome Android permitirem o som.
+        function startMusic() {
+            if (soundOn) return;
+            soundOn = true;
+
+            natalMusic.volume = 0.75;
+
+            // Tenta tocar. Se o navegador bloquear, cai no catch.
+            const playPromise = natalMusic.play();
+
+            if (playPromise !== undefined) {
+                playPromise.then(() => {
+                    // Sucesso
+                    soundBtn.classList.add('hidden');
+                    errMsg.classList.remove('show');
+                }).catch(err => {
+                    // Falhou — provavelmente autoplay bloqueado
+                    console.warn('Play bloqueado:', err);
+                    soundOn = false;
+                    errMsg.textContent = 'Não foi possível tocar. Toque novamente.';
+                    errMsg.classList.add('show');
+                });
+            } else {
+                // Navegador antigo (play() não retorna Promise)
+                soundBtn.classList.add('hidden');
+            }
+        }
+
+        // Dispara no click (desktop) e também no touchend (mobile)
+        // Usamos 'pointerdown' para pegar o gesto o mais cedo possível —
+        // é o que funciona melhor em iOS.
+        soundBtn.addEventListener('pointerdown', function(ev) {
+            ev.preventDefault();
+            startMusic();
+        }, { passive: false });
+
+        // Fallback para navegadores que não têm pointerdown
+        soundBtn.addEventListener('click', function(ev) {
+            ev.preventDefault();
+            startMusic();
+        }, { passive: false });
+
+        // Fallback extra: qualquer toque na tela também tenta ativar
+        // (útil se o botão não estiver visível por algum motivo)
+        document.addEventListener('touchend', function() {
+            if (!soundOn) startMusic();
+        }, { passive: true });
+
+        // ============================================================
         //  CENA
         // ============================================================
         const scene = new THREE.Scene();
@@ -57,7 +168,7 @@
         let baseZ = 34;
         camera.position.z = baseZ;
 
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -72,28 +183,6 @@
         const composer = new THREE.EffectComposer(renderer);
         composer.addPass(renderScene);
         composer.addPass(bloomPass);
-
-        // ============================================================
-        //  ÁUDIO
-        // ============================================================
-        const natalMusic = document.getElementById('natalMusic');
-        const hint = document.getElementById('hint');
-        let soundOn = false;
-
-        function startMusic() {
-            if (soundOn) return;
-            soundOn = true;
-            hint.style.opacity = '0';
-            natalMusic.volume = 0.75;
-            natalMusic.play().catch(err => {
-                console.warn('Não foi possível tocar a música:', err);
-                hint.textContent = 'erro ao tocar a música';
-                hint.style.opacity = '1';
-            });
-        }
-
-        window.addEventListener('click', startMusic, { once: true });
-        window.addEventListener('touchstart', startMusic, { once: true });
 
         // ============================================================
         //  PARÂMETROS DA ÁRVORE
@@ -509,6 +598,17 @@
             renderer.setSize(window.innerWidth, window.innerHeight);
             composer.setSize(window.innerWidth, window.innerHeight);
             updateBaseZ();
+        });
+
+        // No mobile, também escuta mudança de orientação
+        window.addEventListener('orientationchange', () => {
+            setTimeout(() => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                composer.setSize(window.innerWidth, window.innerHeight);
+                updateBaseZ();
+            }, 300);
         });
 
         animate();
